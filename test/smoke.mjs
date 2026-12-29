@@ -1,0 +1,67 @@
+// Run: node test/smoke.mjs https://your-deployment   (or http://localhost:8787)
+import { client, commonTests } from './lib.mjs';
+const base = (process.argv[2] || 'http://localhost:8787').replace(/\/$/, '');
+const t = client(base);
+await commonTests(t, base);
+const UA = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile Safari', referer: 'https://www.instagram.com/' };
+const open = (slug, headers = UA) => fetch(`${base}/${slug}`, { redirect: 'manual', headers });
+
+let r = await t.post('/api/links', { url: 'javascript:alert(1)' });
+t.check('non-web link refused', r.status === 400, r.data);
+r = await t.post('/api/links', { url: `${base}/abc` });
+t.check('link back to this site refused', r.status === 400, r.data);
+r = await t.post('/api/links', { url: 'https://example.com/x', slug: 'mine' });
+t.check('own short word is a paid feature', r.status === 402, r.data);
+r = await t.post('/api/links', { url: 'https://example.com/x', expires_at: '2030-01-01' });
+t.check('expiry is a paid feature', r.status === 402, r.data);
+r = await t.post('/api/links', { url: 'https://example.com/long/page?utm_source=test', title: 'Smoke' });
+t.check('create short link', r.status === 201 && /^[a-z0-9]{6}$/.test(r.data.link.slug), r.data);
+const l = r.data.link;
+
+let x = await open(l.slug);
+t.check('short link redirects (302) to the long link', x.status === 302 && x.headers.get('location') === 'https://example.com/long/page?utm_source=test', x.status);
+t.check('redirect is not cached', (x.headers.get('cache-control') || '').includes('no-store'), x.headers.get('cache-control'));
+x = await open(l.slug.toUpperCase());
+t.check('short link works in capitals too', x.status === 302, x.status);
+await open(l.slug, { 'user-agent': 'WhatsApp/2.23.20.0' });
+await open(l.slug, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120' });
+x = await open('zzzzzz-not-real');
+t.check('unknown short link gives 404 page', x.status === 404, x.status);
+x = await fetch(`${base}/app`);
+t.check('dashboard path is not treated as a short link', x.status === 200, x.status);
+x = await fetch(`${base}/favicon.svg`);
+t.check('static files still served', x.status === 200 && (x.headers.get('content-type') || '').includes('svg'), x.status);
+
+await new Promise((s) => setTimeout(s, 1500));
+r = await t.get(`/api/links/${l.id}/stats`);
+t.check('clicks counted, bot preview left out', r.status === 200 && r.data.link.clicks === 3, r.data.link);
+t.check('device split recorded', r.data.devices.some((d) => d.k === 'Mobile' && d.c === 2) && r.data.devices.some((d) => d.k === 'Desktop'), r.data.devices);
+t.check('source recorded from referrer', r.data.sources.some((s) => s.k === 'instagram.com' && s.c === 2), r.data.sources);
+t.check('daily series present', r.data.days.length >= 1 && r.data.days.reduce((a, d) => a + d.c, 0) === 3, r.data.days);
+r = await t.patch(`/api/links/${l.id}`, { url: 'https://example.org/new' });
+t.check('edit where a link goes', r.status === 200 && r.data.link.url === 'https://example.org/new', r.data);
+x = await open(l.slug);
+t.check('edited link redirects to new place', x.headers.get('location') === 'https://example.org/new', x.headers.get('location'));
+r = await t.get(`/api/links/${l.id}/clicks.csv`);
+t.check('click CSV is a paid feature', r.status === 402, r.status);
+r = await t.get('/api/links?q=Smoke');
+t.check('search finds the link', r.status === 200 && r.data.links.length === 1, r.data);
+r = await t.get('/api/overview');
+t.check('overview totals', r.status === 200 && r.data.links === 1 && r.data.clicks >= 4, r.data);
+r = await t.post('/api/moderate', { slug: l.slug });
+t.check('moderation is admin-only', r.status === 403, r.status);
+
+const t2 = client(base);
+await t2.post('/api/auth/signup', { name: 'Other', email: `other+${Date.now()}@example.com`, password: 'another pass 1' });
+r = await t2.get(`/api/links/${l.id}/stats`);
+t.check("other users can't see someone else's stats", r.status === 404, r.status);
+r = await t2.patch(`/api/links/${l.id}`, { url: 'https://evil.example' });
+t.check("other users can't change someone else's link", r.status === 404, r.status);
+await t2.del('/api/me');
+r = await t.del(`/api/links/${l.id}`);
+t.check('delete link', r.status === 200, r.data);
+x = await open(l.slug);
+t.check('deleted link stops working', x.status === 404, x.status);
+r = await t.del('/api/me');
+t.check('test account removed', r.status === 200, r.status);
+t.summary();
