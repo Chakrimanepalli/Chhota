@@ -5,6 +5,5 @@
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": true },
   "d1_databases": [{ "binding": "DB", "database_name": "chhota", "database_id": "b845cd7b-ec48-454c-935c-4ef25c789b8c", "migrations_dir": "migrations" }],
-  "triggers": { "crons": ["29 3 * * *"] },
   "observability": { "enabled": true }
 }

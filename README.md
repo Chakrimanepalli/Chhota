@@ -6,7 +6,7 @@
 - **Workers** – in front of every path (`run_worker_first`): short-link redirects, dashboard API; other paths fall through to static assets
 - **Workers Static Assets** – landing page and dashboard
 - **D1** – database `chhota` (schema in `migrations/`)
-- **Cron Trigger** – daily cleanup (sessions, rate limits, clicks older than 400 days)
+- **Housekeeping** – about 1 in 100 requests cleans up (sessions, rate limits, clicks older than 400 days)
 - Safety: only http/https targets, no links back to this site, no links with passwords inside, per-user creation limit, admins can turn off a link by its short word (Overview page)
 
 ## Deploy (Cloudflare Workers Builds)

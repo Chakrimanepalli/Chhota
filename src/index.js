@@ -77,6 +77,8 @@ async function assets(env, req, url) {
 }
 
 async function route(req, env, url, ctx) {
+  // Free plan allows only 5 cron triggers per account, so housekeeping runs on about 1 in 100 requests.
+  if (Math.random() < 0.01) ctx.waitUntil(product.cleanup(env).catch((e) => log({ level: 'warn', msg: 'cleanup failed', e: e.message })));
   const p = url.pathname, M = req.method;
   let m;
   if ((m = p.match(/^\/([A-Za-z0-9][A-Za-z0-9_-]{2,39})\/?$/)) && (M === 'GET' || M === 'HEAD') && !RESERVED.has(m[1].toLowerCase())) {
@@ -172,11 +174,11 @@ async function route(req, env, url, ctx) {
   return null;
 }
 
-export default makeHandler({
+const product = {
   name: 'Chhota',
   PLANS,
   route,
-  async scheduled(event, env) {
+  async cleanup(env) {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(now() - 86400),
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()),
@@ -197,4 +199,5 @@ export default makeHandler({
       env.DB.prepare('DELETE FROM links WHERE user_id = ?').bind(uid),
     ]);
   },
-});
+};
+export default makeHandler(product);
